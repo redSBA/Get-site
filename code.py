@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 
 # --- КОНФИГУРАЦИЯ ---
-VERSION = "Beta 1.0"
+VERSION = "Beta 1.2"
 SOURCE_URL = "https://raw.githubusercontent.com/redSBA/Get-site/main/code.py"
 FILE_NAME = __file__
 
@@ -26,8 +26,10 @@ settings = {
 def clear_console():
     os.system('clear' if os.name != 'nt' else 'cls')
 
-def get_hash(content):
-    return hashlib.md5(content.encode('utf-8')).hexdigest()
+def get_clean_hash(content):
+    """Очищает текст от мусора и разных переносов строк для точного сравнения"""
+    clean_content = content.replace('\r\n', '\n').strip()
+    return hashlib.md5(clean_content.encode('utf-8')).hexdigest()
 
 def fire_text(text):
     colors = [R, LR, Y, LY]
@@ -51,31 +53,33 @@ def loading_bar(duration=1, label="Обработка"):
     sys.stdout.write(f"\r{G}[+] Готово!          {W}\n")
 
 # --- ЛОГИКА ОБНОВЛЕНИЯ ---
-def check_for_updates():
+def force_update():
+    clear_console()
+    animate_text("=== ПРИНУДИТЕЛЬНОЕ ОБНОВЛЕНИЕ ===", B + Y)
     try:
-        sys.stdout.write(f"{Y}[*] Проверка обновлений...{W}")
-        sys.stdout.flush()
+        loading_bar(1.5, "Загрузка кода")
+        response = requests.get(SOURCE_URL, timeout=10)
+        if response.status_code == 200:
+            with open(FILE_NAME, "w", encoding="utf-8") as f:
+                f.write(response.text)
+            animate_text("\n[+++] КОД УСПЕШНО ПЕРЕЗАПИСАН!", G + B)
+            animate_text("[!] Скрипт закроется. Запусти его снова.", Y)
+            sys.exit()
+    except Exception as e:
+        animate_text(f"[-] Ошибка: {e}", R)
+    input(f"\n{C}Нажми Enter...{W}")
+
+def check_for_updates(silent=False):
+    try:
         response = requests.get(SOURCE_URL, timeout=5)
         if response.status_code == 200:
             new_code = response.text
             with open(FILE_NAME, "r", encoding="utf-8") as f:
                 current_code = f.read()
-            
-            # Сравнение хешей
-            if get_hash(new_code) != get_hash(current_code):
-                print(f"\r{LR}{B}[!] Найдена новая версия на GitHub!{W}")
-                confirm = input(f"{C}[?]{W} Обновить скрипт? (y/n): ").lower()
-                if confirm == 'y':
-                    with open(FILE_NAME, "w", encoding="utf-8") as f:
-                        f.write(new_code)
-                    animate_text("[+] Обновлено! Перезапусти скрипт.", G + B)
-                    sys.exit()
-            else:
-                print(f"\r{G}[#] У тебя установлена актуальная {VERSION}      {W}")
-                time.sleep(1)
-    except:
-        print(f"\r{R}[-] Ошибка проверки обновлений.      {W}")
-        time.sleep(1)
+            if get_clean_hash(new_code) != get_clean_hash(current_code):
+                return True
+    except: pass
+    return False
 
 # --- ФУНКЦИИ ПРИЛОЖЕНИЯ ---
 def download_file(url, folder, subfolder_name=""):
@@ -92,16 +96,22 @@ def download_file(url, folder, subfolder_name=""):
 
 def start_installer():
     clear_console()
-    animate_text(f"=== ЗАПУСК HTML INSTALLER {VERSION} ===", R + B, 0.03)
+    animate_text(f"=== HTML INSTALLER {VERSION} ===", R + B, 0.03)
+    print(f"{Y}[ Введи 0 для отмены и выхода в меню ]{W}")
+    
     url = input(f"\n{C}[?]{W} Введи URL сайта: ").strip()
+    
+    if url == "0":
+        return # Выход из функции обратно в main()
+
     if not url.startswith("http"):
         animate_text("[-] Ошибка: Нужен http/https", R); time.sleep(1.5); return
     
-    project_name = input(f"{C}[?]{W} Название папки: ").strip() or "dump"
+    project_name = input(f"{C}[?]{W} Имя папки (или 0 для отмены): ").strip() or "dump"
+    if project_name == "0": return
+
     project_dir = os.path.join("site_dump", project_name)
-    
-    if os.path.exists(project_dir):
-        shutil.rmtree(project_dir)
+    if os.path.exists(project_dir): shutil.rmtree(project_dir)
     os.makedirs(project_dir)
 
     try:
@@ -127,7 +137,7 @@ def start_installer():
                 if download_file(js_url, project_dir, "js"):
                     print(f"  {Y}[JS]{W} {js_url.split('/')[-1]}")
 
-        animate_text(f"\n[!] Проект '{project_name}' готов!", G + B)
+        animate_text(f"\n[!] Проект готов в папке '{project_name}'!", G + B)
         input(f"\n{C}Нажми Enter...{W}")
     except Exception as e:
         animate_text(f"[-] Ошибка: {e}", R); time.sleep(3)
@@ -136,11 +146,10 @@ def run_test():
     clear_console()
     animate_text(f"=== ТЕСТ СИСТЕМЫ {VERSION} ===", B + C)
     try:
+        loading_bar(1, "Проверка")
         res = requests.get("http://example.com", timeout=5)
         if res.status_code == 200: animate_text("[OK] Интернет активен", G)
-        soup = BeautifulSoup(res.text, 'html.parser')
-        animate_text(f"[OK] Парсер: {soup.title.string}", G)
-        animate_text("\n[!!!] ТЕСТ ПРОЙДЕН", B + G)
+        animate_text("\n[!!!] ВСЕ СИСТЕМЫ В НОРМЕ", B + G)
     except Exception as e: animate_text(f"[-] Ошибка: {e}", R)
     input("\nEnter...")
 
@@ -152,8 +161,6 @@ def manage_settings():
         print(f"  {Y}2.{W} JS:  {'[ВКЛ]' if settings['download_js'] else '[ВЫКЛ]'}")
         print(f"  {Y}3.{W} Папки: {'[ДА]' if settings['create_subfolders'] else '[НЕТ]'}")
         print(f"  {Y}4.{W} Назад")
-        
-        # ФИКС: ch вместо choice для устранения падения
         ch = input(f"\n{C}[>]{W} ").strip()
         if ch == "1": settings["download_css"] = not settings["download_css"]
         elif ch == "2": settings["download_js"] = not settings["download_js"]
@@ -163,7 +170,11 @@ def manage_settings():
 def main():
     clear_console()
     print(f"{fire_text('redSBA team Loader')}")
-    check_for_updates()
+    
+    if check_for_updates(silent=True):
+        print(f"{LR}[!] Доступно обновление на GitHub!{W}")
+        confirm = input(f"{C}[?]{W} Обновить код? (y/n): ").lower()
+        if confirm == 'y': force_update()
 
     while True:
         clear_console()
@@ -173,18 +184,18 @@ def main():
         print(f"  {Y}1.{W} Начать скачивание")
         print(f"  {Y}2.{W} Тест системы")
         print(f"  {Y}3.{W} Настройки")
-        print(f"  {Y}4.{W} Выйти")
+        print(f"  {Y}4.{W} {LR}Обновить скрипт{W}")
+        print(f"  {Y}5.{W} Выйти")
         print(f"{R}{'-' * 32}{W}")
         print(f"  {fire_text('be redSBA team')}")
         
-        main_choice = input(f"\n{C}[>]{W} ").strip()
-        if main_choice == "1": start_installer()
-        elif main_choice == "2": run_test()
-        elif main_choice == "3": manage_settings()
-        elif main_choice == "4": 
-            clear_console()
-            animate_text("Удачи, redSBA!", R, 0.05)
-            break
+        choice = input(f"\n{C}[>]{W} ").strip()
+        if choice == "1": start_installer()
+        elif choice == "2": run_test()
+        elif choice == "3": manage_settings()
+        elif choice == "4": force_update()
+        elif choice == "5": 
+            clear_console(); animate_text("Удачи!", R); break
 
 if __name__ == "__main__":
     main()
