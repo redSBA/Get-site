@@ -1,24 +1,33 @@
 import requests
 import os
-import time
 import sys
+import time
 import shutil
+import hashlib
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 
-# Цветовые коды ANSI
+# --- КОНФИГУРАЦИЯ ---
+VERSION = "Beta 1.0"
+SOURCE_URL = "https://raw.githubusercontent.com/redSBA/Get-site/main/code.py"
+FILE_NAME = __file__
+
+# ANSI Цвета
 R = '\033[31m'; LR = '\033[91m'; G = '\033[32m'; Y = '\033[33m'
 LY = '\033[93m'; C = '\033[36m'; B = '\033[1m'; W = '\033[0m'
 
-# Глобальные настройки
 settings = {
     "download_css": True,
     "download_js": True,
     "create_subfolders": True
 }
 
+# --- СИСТЕМНЫЕ ФУНКЦИИ ---
 def clear_console():
-    os.system('cls' if os.name == 'nt' else 'clear')
+    os.system('clear' if os.name != 'nt' else 'cls')
+
+def get_hash(content):
+    return hashlib.md5(content.encode('utf-8')).hexdigest()
 
 def fire_text(text):
     colors = [R, LR, Y, LY]
@@ -41,6 +50,33 @@ def loading_bar(duration=1, label="Обработка"):
         sys.stdout.flush(); time.sleep(0.1)
     sys.stdout.write(f"\r{G}[+] Готово!          {W}\n")
 
+# --- ЛОГИКА ОБНОВЛЕНИЯ (AUTO-BAKER) ---
+def check_for_updates():
+    try:
+        sys.stdout.write(f"{Y}[*] Проверка обновлений...{W}")
+        sys.stdout.flush()
+        response = requests.get(SOURCE_URL, timeout=5)
+        if response.status_code == 200:
+            new_code = response.text
+            with open(FILE_NAME, "r", encoding="utf-8") as f:
+                current_code = f.read()
+            
+            if get_hash(new_code) != get_hash(current_code):
+                print(f"\r{LR}{B}[!] Найдена новая версия на GitHub!{W}")
+                confirm = input(f"{C}[?]{W} Обновить скрипт до последней версии? (y/n): ").lower()
+                if confirm == 'y':
+                    with open(FILE_NAME, "w", encoding="utf-8") as f:
+                        f.write(new_code)
+                    animate_text("[+] Обновление успешно запечено! Перезапусти скрипт.", G + B)
+                    sys.exit()
+            else:
+                print(f"\r{G}[#] У тебя актуальная версия {VERSION}      {W}")
+                time.sleep(1)
+    except:
+        print(f"\r{R}[-] Не удалось проверить обновления.      {W}")
+        time.sleep(1)
+
+# --- ФУНКЦИИ ПРИЛОЖЕНИЯ ---
 def download_file(url, folder, subfolder_name=""):
     try:
         headers = {'User-Agent': 'Mozilla/5.0'}
@@ -49,79 +85,35 @@ def download_file(url, folder, subfolder_name=""):
         response = requests.get(url, headers=headers, timeout=10)
         if response.status_code == 200:
             name = url.split("/")[-1].split("?")[0] or f"file_{os.urandom(2).hex()}"
-            filepath = os.path.join(target_folder, name)
-            with open(filepath, "wb") as f: f.write(response.content)
+            with open(os.path.join(target_folder, name), "wb") as f: f.write(response.content)
             return True
     except: return False
 
-def update_software():
-    clear_console()
-    animate_text("=== ОБНОВЛЕНИЕ КОДА ===", B + Y)
-    upd_url = input(f"\n{C}[?]{W} Вставь прямую ссылку на Raw код: ").strip()
-    if not upd_url: return
-    try:
-        loading_bar(2, "Загрузка")
-        res = requests.get(upd_url)
-        if res.status_code == 200:
-            with open(__file__, "w", encoding="utf-8") as f: f.write(res.text)
-            animate_text("\n[+++] ОБНОВЛЕНО! Перезапусти скрипт.", G + B)
-            sys.exit()
-    except Exception as e: print(f"{R}Ошибка: {e}{W}")
-    input("\nEnter...")
-
-def run_test():
-    clear_console()
-    test_url = "http://example.com"
-    animate_text("=== ТЕСТ СИСТЕМЫ ===", B + C)
-    try:
-        animate_text(f"[*] Шаг 1: Коннект к {test_url}...", Y)
-        res = requests.get(test_url, timeout=5)
-        if res.status_code == 200: animate_text("[OK] Связь есть", G)
-        animate_text("[*] Шаг 2: Тест BeautifulSoup...", Y)
-        soup = BeautifulSoup(res.text, 'html.parser')
-        animate_text(f"[OK] Сайт: {soup.title.string}", G)
-        animate_text("\n[!!!] ВСЁ РАБОТАЕТ", G + B)
-    except Exception as e: animate_text(f"[-] Ошибка: {e}", R)
-    input("\nEnter...")
-
-def manage_settings():
-    while True:
-        clear_console()
-        animate_text("--- НАСТРОЙКИ ---", C)
-        print(f"  {Y}1.{W} CSS: {'[ВКЛ]' if settings['download_css'] else '[ВЫКЛ]'}")
-        print(f"  {Y}2.{W} JS:  {'[ВКЛ]' if settings['download_js'] else '[ВЫКЛ]'}")
-        print(f"  {Y}3.{W} Папки: {'[ДА]' if settings['create_subfolders'] else '[НЕТ]'}")
-        print(f"  {Y}4.{W} Назад")
-        ch = input(f"\n{C}[>]{W} ").strip()
-        if ch == "1": settings["download_css"] = not settings["download_css"]
-        elif ch == "2": settings["download_js"] = not settings["download_js"]
-        elif ch == "3": settings["create_subfolders"] = not settings["create_subfolders"]
-        elif ch in ["4", ""]: break
-
 def start_installer():
     clear_console()
-    animate_text("=== HTML INSTALLER PRO ===", R + B, 0.03)
-    url = input(f"\n{C}[?]{W} Введи URL: ").strip()
-    if not url.startswith("http"): animate_text("[-] Кривой URL!", R); time.sleep(1); return
+    animate_text(f"=== ЗАПУСК HTML INSTALLER {VERSION} ===", R + B, 0.03)
+    url = input(f"\n{C}[?]{W} Введи URL сайта: ").strip()
+    if not url.startswith("http"):
+        animate_text("[-] Ошибка: Нужен http/https", R); time.sleep(1.5); return
     
-    project_name = input(f"{C}[?]{W} Имя папки: ").strip() or "dump"
+    project_name = input(f"{C}[?]{W} Название папки проекта: ").strip() or "dump"
     project_dir = os.path.join("site_dump", project_name)
     
-    if os.path.exists(project_dir): shutil.rmtree(project_dir)
+    if os.path.exists(project_dir):
+        shutil.rmtree(project_dir)
     os.makedirs(project_dir)
 
     try:
         loading_bar(1.5, "Скачивание")
-        headers = {'User-Agent': 'Mozilla/5.0'}
-        res = requests.get(url, headers=headers, timeout=10)
+        res = requests.get(url, headers={'User-Agent': 'Mozilla/5.0'}, timeout=10)
         res.raise_for_status()
         soup = BeautifulSoup(res.text, 'html.parser')
 
         with open(os.path.join(project_dir, "index.html"), "w", encoding="utf-8") as f:
             f.write(res.text)
-        animate_text("[+] HTML сохранен", G)
+        
+        animate_text("[+] index.html сохранен", G)
 
-        # ТЕ САМЫЕ ПРОЁБАННЫЕ СТРОЧКИ (Логика ресурсов)
         if settings["download_css"]:
             for css in soup.find_all("link", rel="stylesheet"):
                 css_url = urljoin(url, css.get("href"))
@@ -135,20 +127,51 @@ def start_installer():
                     print(f"  {Y}[JS]{W} {js_url.split('/')[-1]}")
 
         animate_text(f"\n[!] Проект '{project_name}' готов!", G + B)
-        input("\nНажми Enter...")
-    except Exception as e: animate_text(f"[-] Ошибка: {e}", R); time.sleep(2)
+        input(f"\n{C}Нажми Enter...{W}")
+    except Exception as e:
+        animate_text(f"[-] Ошибка: {e}", R); time.sleep(3)
+
+def run_test():
+    clear_console()
+    animate_text(f"=== ТЕСТ СИСТЕМЫ {VERSION} ===", B + C)
+    try:
+        res = requests.get("http://example.com", timeout=5)
+        if res.status_code == 200: animate_text("[OK] Интернет-соединение активно", G)
+        soup = BeautifulSoup(res.text, 'html.parser')
+        animate_text(f"[OK] Парсер работает: {soup.title.string}", G)
+        animate_text("\n[!!!] ТЕСТ ПРОЙДЕН", B + G)
+    except Exception as e: animate_text(f"[-] Ошибка теста: {e}", R)
+    input("\nEnter...")
+
+def manage_settings():
+    while True:
+        clear_console()
+        animate_text("--- НАСТРОЙКИ ---", C)
+        print(f"  {Y}1.{W} CSS: {'[ВКЛ]' if settings['download_css'] else '[ВЫКЛ]'}")
+        print(f"  {Y}2.{W} JS:  {'[ВКЛ]' if settings['download_js'] else '[ВЫКЛ]'}")
+        print(f"  {Y}3.{W} Папки: {'[ДА]' if settings['create_subfolders'] else '[НЕТ]'}")
+        print(f"  {Y}4.{W} Назад")
+        ch = input(f"\n{C}[>]{W} ").strip()
+        if ch == "1": settings["download_css"] = not settings["download_css"]
+        elif ch == "2": settings["download_js"] = not settings["download_js"]
+        elif choice == "3": settings["create_subfolders"] = not settings["create_subfolders"]
+        elif ch == "4": break
 
 def main():
+    # Автопроверка обновлений при каждом запуске
+    clear_console()
+    print(f"{fire_text('redSBA team Loader')}")
+    check_for_updates()
+
     while True:
         clear_console()
         print(f"{R}{B}{'='*32}{W}")
-        animate_text("      HTML INSTALLER PRO", C + B, 0.05)
+        animate_text(f"      HTML INSTALLER {VERSION}", C + B, 0.05)
         print(f"{R}{B}{'='*32}{W}")
-        print(f"  {Y}1.{W} Начать скачивание")
-        print(f"  {Y}2.{W} {G}Тест системы{W}")
+        print(f"  {Y}1.{W} Начать скачивание сайта")
+        print(f"  {Y}2.{W} Тест системы")
         print(f"  {Y}3.{W} Настройки")
-        print(f"  {Y}4.{W} {LR}Обновить код{W}")
-        print(f"  {Y}5.{W} Выйти")
+        print(f"  {Y}4.{W} Выйти")
         print(f"{R}{'-' * 32}{W}")
         print(f"  {fire_text('be redSBA team')}")
         
@@ -156,8 +179,10 @@ def main():
         if choice == "1": start_installer()
         elif choice == "2": run_test()
         elif choice == "3": manage_settings()
-        elif choice == "4": update_software()
-        elif choice == "5": break
+        elif choice == "4": 
+            clear_console()
+            animate_text("До связи!", R, 0.05)
+            break
 
 if __name__ == "__main__":
     main()
